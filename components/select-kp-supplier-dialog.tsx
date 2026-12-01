@@ -179,7 +179,7 @@ export function SelectKpSupplierDialog({ open, onOpenChange, product, onConfirm 
                     <div className="text-base font-bold text-red-600">
                       {opt.calculated_price != null
                         ? `${formatProductPrice(opt.calculated_price)}`
-                        : "Цену уточняйте"}
+                        : "Цена по запросу"}
                     </div>
                     <div className="text-[11px] text-gray-600 mt-1">
                       Остаток:{" "}

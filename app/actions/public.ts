@@ -246,15 +246,17 @@ async function fetchHomepageDataRaw(authHeader: string | null): Promise<PublicHo
   }
   const data = await response.json()
 
-  // Обрабатываем блоки с товарами для добавления статусов наличия.
-  // Используем PUBLIC-версию (без cookies) — иначе unstable_cache ломается
-  // на чтении cookies() и каждый рендер бьёт в Flask.
+  // Бэк уже возвращает availability_status в payload (public_homepage.py,
+  // 2026-12-01), не делаем N+1 к /check/{qty}?supplier_id=X. Fallback —
+  // если роут не отдал (напр. старый кэш), всё ещё дёргаем public-версию.
   const processedBlocks = await Promise.all(
     data.blocks.map(async (block: any) => {
       if (block.type === 'product' || block.type === 'products') {
         const productsWithStatuses = await Promise.all(
           block.items.map(async (product: any) => {
-            const availabilityStatus = await fetchAvailabilityStatusPublic(product.quantity, product.supplier_id)
+            const availabilityStatus =
+              product.availability_status
+              ?? await fetchAvailabilityStatusPublic(product.quantity, product.supplier_id)
             return {
               ...product,
               brand_info: product.brand || product.brand_info,
@@ -412,7 +414,11 @@ export async function getCategoryData(
     // Получаем статусы наличия для товаров категории
     const productsWithStatuses = await Promise.all(
       data.products.map(async (product: any) => {
-        const availabilityStatus = await getProductAvailabilityStatus(product.quantity, product.supplier_id)
+        // Бэк отдаёт availability_status в payload (public_homepage.py,
+        // 2026-12-01); fallback остаётся для совместимости
+        const availabilityStatus =
+          product.availability_status
+          ?? await getProductAvailabilityStatus(product.quantity, product.supplier_id)
         return {
           ...product,
           // Преобразуем brand в brand_info для совместимости
@@ -488,7 +494,9 @@ export async function getSectionData(
 
   const productsWithStatuses = await Promise.all(
     (data.products || []).map(async (product: any) => {
-      const availabilityStatus = await getProductAvailabilityStatus(product.quantity, product.supplier_id)
+      const availabilityStatus =
+        product.availability_status
+        ?? await getProductAvailabilityStatus(product.quantity, product.supplier_id)
       return {
         ...product,
         brand_info: product.brand_info || product.brand,
@@ -600,7 +608,11 @@ export async function getAllProducts(): Promise<ProductData[]> {
     // Получаем статусы наличия для всех товаров
     const productsWithStatuses = await Promise.all(
       products.map(async (product: any) => {
-        const availabilityStatus = await getProductAvailabilityStatus(product.quantity, product.supplier_id)
+        // Бэк отдаёт availability_status в payload (public_homepage.py,
+        // 2026-12-01); fallback остаётся для совместимости
+        const availabilityStatus =
+          product.availability_status
+          ?? await getProductAvailabilityStatus(product.quantity, product.supplier_id)
         return {
           id: product.id,
           name: product.name,
@@ -725,7 +737,11 @@ export async function getProductsByBrand(brandName: string): Promise<{
     // Получаем статусы наличия для товаров бренда
     const productsWithStatuses = await Promise.all(
       data.products.map(async (product: any) => {
-        const availabilityStatus = await getProductAvailabilityStatus(product.quantity, product.supplier_id)
+        // Бэк отдаёт availability_status в payload (public_homepage.py,
+        // 2026-12-01); fallback остаётся для совместимости
+        const availabilityStatus =
+          product.availability_status
+          ?? await getProductAvailabilityStatus(product.quantity, product.supplier_id)
         return {
           id: product.id,
           name: product.name,

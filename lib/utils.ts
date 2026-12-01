@@ -6,8 +6,10 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function formatProductPrice(price?: number | string | null): string {
+  // SEO-аудит 24.11 п.4.4: при отсутствующей/нулевой цене пишем «Цена по
+  // запросу» (ранее было «Цену уточняйте») — текст согласован с аудитором.
   if (price === null || price === undefined || price === "" || Number(price) <= 0) {
-    return "Цену уточняйте"
+    return "Цена по запросу"
   }
 
   return `${Number(price).toLocaleString("ru-RU")} тг`
