@@ -258,11 +258,18 @@ export async function getProductsByIds(ids: number[]): Promise<Product[]> {
 // Получить товар по slug
 export async function getProductBySlug(slug: string): Promise<Product> {
   try {
+    // Токен передаём, если есть: скрытый товар бэк отдаёт только сотрудникам
+    // (гостю — 404, а middleware уводит его на категорию 301/302).
+    const headers: Record<string, string> = { "Content-Type": "application/json" }
+    try {
+      const token = (await cookies()).get("jwt-token")?.value
+      if (token) headers.Authorization = `Bearer ${token}`
+    } catch {
+      // вне запроса (сборка) cookies недоступны — идём как гость
+    }
     const response = await fetch(getApiUrl(`/products/${slug}`), {
       method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers,
       cache: "no-store",
     })
 

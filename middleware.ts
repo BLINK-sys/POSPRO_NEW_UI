@@ -43,6 +43,81 @@ const REFRESH_MAX_AGE = 60 * 60 * 24 * 30 // 30 дней
 // чтобы отсечь 70%+ автоматического трафика.
 const BOT_UA_PATTERN = /bot|crawl|spider|slurp|googlebot|petalbot|ahrefs|yandex|baidu|bingbot|duckduckbot|amazonbot|ccbot|gptbot|claudebot|facebookexternalhit|twitterbot|linkedinbot|telegrambot|discordbot|whatsapp|semrush|mj12bot/i
 
+// ── Редиректы 301/302 (SEO: стоп-лист, новое дерево, старый Битрикс) ─────
+// Карта собирается на бэке (services/redirects.py): таблица url_redirect +
+// скрытые товары (301 «навсегда» / 302 «временно» → категория) + выключенные
+// категории (302 → включённый предок). Держим её в памяти процесса и
+// обновляем раз в 5 минут в фоне — обычные страницы не ждут бэк.
+type RedirectEntry = [string, number, string] // [target, code, kind t|p|c]
+const REDIRECT_TTL_MS = 5 * 60 * 1000
+const redirectState: {
+  map: Map<string, RedirectEntry> | null
+  at: number
+  loading: Promise<void> | null
+  hits: Map<string, number>
+} = { map: null, at: 0, loading: null, hits: new Map() }
+
+async function loadRedirectMap(): Promise<void> {
+  // Счётчики переходов по табличным редиректам — пачкой вместе с обновлением
+  if (redirectState.hits.size > 0) {
+    const hits = Object.fromEntries(redirectState.hits)
+    redirectState.hits = new Map()
+    fetch(`${API_BASE_URL}/api/public/redirect-hits`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hits }),
+      cache: 'no-store',
+    }).catch(() => {})
+  }
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 8000)
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/public/redirect-map`, {
+      cache: 'no-store',
+      signal: ctrl.signal,
+    })
+    if (res.ok) {
+      const data = await res.json()
+      const items = (data?.items || {}) as Record<string, RedirectEntry>
+      redirectState.map = new Map(Object.entries(items))
+      redirectState.at = Date.now()
+    }
+  } catch {
+    // бэк недоступен — остаёмся со старой картой
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function getRedirectMap(): Promise<Map<string, RedirectEntry> | null> {
+  const stale = Date.now() - redirectState.at > REDIRECT_TTL_MS
+  if (stale && !redirectState.loading) {
+    redirectState.loading = loadRedirectMap().finally(() => { redirectState.loading = null })
+  }
+  // Первый запрос после старта ждёт карту (не дольше 2.5 с), дальше — фон
+  if (!redirectState.map && redirectState.loading) {
+    await Promise.race([redirectState.loading, new Promise((r) => setTimeout(r, 2500))])
+  }
+  return redirectState.map
+}
+
+// Роль из JWT без проверки подписи — только чтобы не уводить сотрудников
+// со скрытых страниц (они видят их с бейджем «СКРЫТ»). Подделка cookie
+// ничего не даст: бэк сам проверяет JWT и гостю скрытое не отдаёт.
+function isStaffRequest(request: NextRequest): boolean {
+  const token = request.cookies.get('jwt-token')?.value || request.cookies.get('jwt-token-client')?.value
+  if (!token) return false
+  try {
+    const part = token.split('.')[1]
+    if (!part) return false
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/')
+    const payload = JSON.parse(atob(base64 + '==='.slice((base64.length + 3) % 4)))
+    return payload?.role === 'admin' || payload?.role === 'system'
+  } catch {
+    return false
+  }
+}
+
 export async function middleware(request: NextRequest) {
   // Внешний try/catch — defense-in-depth. Любая ошибка middleware = страница
   // отдаётся без авто-рефреша/трекинга, но не падает 500. Лучше тихая
@@ -64,6 +139,31 @@ export async function middleware(request: NextRequest) {
       url.host = 'pospro.kz'
       url.port = ''
       return NextResponse.redirect(url, 301)
+    }
+
+    // ── Редиректы по карте (и для ботов — им они важнее всего) ─────────
+    if (
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      !pathname.startsWith('/api') &&
+      !pathname.startsWith('/_next') &&
+      !pathname.startsWith('/admin') &&
+      !pathname.startsWith('/auth') &&
+      !pathname.includes('.')
+    ) {
+      const map = await getRedirectMap()
+      if (map && map.size > 0) {
+        const key = pathname.endsWith('/') ? pathname : `${pathname}/`
+        const hit = map.get(key)
+        // Табличные (старый адрес → новый) — для всех; скрытые товары и
+        // выключенные категории сотрудник открывает как есть.
+        if (hit && (hit[2] === 't' || !isStaffRequest(request))) {
+          const [target, code, kind] = hit
+          if (kind === 't') redirectState.hits.set(key, (redirectState.hits.get(key) || 0) + 1)
+          const url = request.nextUrl.clone()
+          url.pathname = target
+          return NextResponse.redirect(url, code === 302 ? 302 : 301)
+        }
+      }
     }
 
     // ── Техническое обслуживание ───────────────────────────────────────
