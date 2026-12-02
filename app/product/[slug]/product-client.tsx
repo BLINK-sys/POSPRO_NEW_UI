@@ -47,6 +47,7 @@ import { formatProductPrice, formatPhone, getRetailPriceClass, getWholesalePrice
 import { getImageUrl as sharedGetImageUrl } from "@/lib/image-utils"
 import { useAuth } from "@/context/auth-context"
 import { formatAvailabilityStatusLabel } from "@/lib/availability-status-format"
+import { HiddenBadge } from "@/components/hidden-badge"
 
 
 interface ProductDetail {
@@ -476,8 +477,11 @@ export default function ProductClient({
           productData.country = productData.brand_info.country
         }
         
-        // Получаем статус наличия для товара
-        const availabilityStatus = await getProductAvailabilityStatus(productData.quantity, productData.supplier_id)
+        // Статус наличия + срок поставки бэк считает сам (гостю supplier_id
+        // не отдаётся, без него /check знает только общий статус).
+        const availabilityStatus =
+          (productData as any).availability_status
+          ?? await getProductAvailabilityStatus(productData.quantity, productData.supplier_id)
         
         // Добавляем статус наличия к данным товара
         const productWithStatus = {
@@ -779,6 +783,9 @@ export default function ProductClient({
               {smartProductName(product.name)}
               {" "}
               <span className="inline-flex items-center gap-2 align-middle">
+                {(user?.role === "admin" || user?.role === "system") && product.is_visible === false && (
+                  <HiddenBadge />
+                )}
                 <CardAdminEditButton
                   entityType="product"
                   entityId={product.id}

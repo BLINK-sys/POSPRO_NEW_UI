@@ -18,7 +18,14 @@ export interface ProductAvailabilityStatus {
   // "<status_name> - <today + arrival_days>". Активация по условию
   // (operator/value) не меняется.
   is_arrival_status: boolean
+  // При «Поступлении» arrival_days = транзит склада к нам (T, дней).
+  // Срок на сайте = N (поставщик) + T.
   arrival_days: number | null
+  // Конкретный склад поставщика; null = все склады поставщика
+  warehouse_id?: number | null
+  warehouse_name?: string | null
+  // 'range' → «Под заказ, 8–11 дней», 'date' → «Ожидается — 10.12.2026»
+  delivery_format?: "range" | "date"
 }
 
 export interface CreateProductAvailabilityStatusData {
@@ -32,6 +39,8 @@ export interface CreateProductAvailabilityStatusData {
   supplier_id?: number | null
   is_arrival_status?: boolean
   arrival_days?: number | null
+  warehouse_id?: number | null
+  delivery_format?: "range" | "date"
 }
 
 export async function getProductAvailabilityStatuses() {
@@ -123,7 +132,11 @@ export async function updateProductAvailabilityStatus(statusId: number, statusDa
       cache: 'no-store'
     })
 
-    const data = await response.json()
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      // Ошибки валидации (напр. «Укажите транзит») показываем как есть
+      return { success: false, message: data.error || data.message || `HTTP error! status: ${response.status}` }
+    }
     return data
   } catch (error) {
     console.error('Ошибка обновления статуса наличия:', error)

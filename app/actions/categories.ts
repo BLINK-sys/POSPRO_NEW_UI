@@ -13,6 +13,8 @@ export interface Category {
   parent_id: number | null
   order: number
   show_in_menu?: boolean
+  /** Создана синхронизацией поставщика и ещё не разобрана (таб «Новые категории») */
+  is_new?: boolean
   /** Кол-во товаров непосредственно в этой категории (не рекурсивно).
       Заполняется в GET /categories/ для нужд админ-сортировки. */
   products_count?: number
@@ -300,7 +302,7 @@ export async function updateCategoryShowInMenu(
   categoryId: number,
   showInMenu: boolean,
 ): Promise<CategoryActionState> {
-  const token = getToken()
+  const token = await getToken()
   try {
     // Получаем текущую категорию для сохранения всех полей
     const categoryRes = await fetch(`${API_BASE_URL}/categories/${categoryId}`, {
@@ -352,14 +354,18 @@ export async function updateCategoryShowInMenu(
       cache: "no-store",
     })
     
-    let message = showInMenu ? "Категория отображается в меню" : "Категория скрыта в меню"
-    
-    if (!showInMenu && allCategoriesRes.ok) {
+    // Выключатель рекурсивный: подкатегории и товары следуют за категорией
+    let message = showInMenu
+      ? "Категория включена вместе с товарами"
+      : "Категория выключена: её товары скрыты с сайта"
+
+    if (allCategoriesRes.ok) {
       const allCategories: Category[] = await allCategoriesRes.json()
-      const children = allCategories.filter(c => c.parent_id === categoryId)
       const totalChildren = get_all_children_count(allCategories, categoryId)
       if (totalChildren > 0) {
-        message = `Категория и ${totalChildren} дочерних категорий скрыты в меню`
+        message = showInMenu
+          ? `Категория и ${totalChildren} подкатегорий включены вместе с товарами`
+          : `Категория и ${totalChildren} подкатегорий выключены: их товары скрыты с сайта`
       }
     }
     
@@ -380,4 +386,79 @@ function get_all_children_count(categories: Category[], parentId: number): numbe
     count += get_all_children_count(categories, child.id)
   }
   return count
+}
+
+
+// ============ Новые категории от синхронизации ============
+
+export interface NewCategory {
+  id: number
+  name: string
+  slug: string
+  parent_id: number | null
+  parent_is_new: boolean
+  path: string[]
+  products_count: number
+  sources: { source: string | null; name: string }[]
+}
+
+export async function getNewCategories(): Promise<NewCategory[]> {
+  try {
+    const token = await getToken()
+    const res = await fetch(`${API_BASE_URL}/api/admin/categories/new`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    })
+    if (!res.ok) return []
+    const data = await res.json()
+    return data.categories || []
+  } catch (e) {
+    console.error("Failed to fetch new categories:", e)
+    return []
+  }
+}
+
+/** Слить новую категорию в существующую (всю ветку или только узел) */
+export async function mergeNewCategory(
+  categoryId: number,
+  targetId: number,
+  withChildren: boolean,
+): Promise<CategoryActionState> {
+  try {
+    const token = await getToken()
+    const res = await fetch(`${API_BASE_URL}/api/admin/categories/${categoryId}/merge-into`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ target_id: targetId, with_children: withChildren }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) return { error: data.error || "Ошибка слияния категории" }
+    revalidateTag("categories")
+    revalidateTag("homepage")
+    return { success: true, message: `Перенесено товаров: ${data.products_moved ?? 0}` }
+  } catch (e) {
+    return { error: "Ошибка сети." }
+  }
+}
+
+/** Принять новую категорию как есть (снять метку «новая» и включить) */
+export async function acceptNewCategory(
+  categoryId: number,
+  withChildren: boolean,
+): Promise<CategoryActionState> {
+  try {
+    const token = await getToken()
+    const res = await fetch(`${API_BASE_URL}/api/admin/categories/${categoryId}/accept`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ with_children: withChildren, enable: true }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) return { error: data.error || "Ошибка принятия категории" }
+    revalidateTag("categories")
+    revalidateTag("homepage")
+    return { success: true, message: `Принято категорий: ${data.accepted ?? 1}` }
+  } catch (e) {
+    return { error: "Ошибка сети." }
+  }
 }

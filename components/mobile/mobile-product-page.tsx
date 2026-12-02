@@ -14,6 +14,7 @@ import { getSuppliersText, getWinningWarehouseSuffix } from "@/lib/product-helpe
 import { formatProductPrice, formatPhone, getRetailPriceClass, getWholesalePriceClass, isWholesaleUser } from "@/lib/utils"
 import { smartProductName } from "@/lib/product-name"
 import { useAuth } from "@/context/auth-context"
+import { HiddenBadge } from "@/components/hidden-badge"
 import { FavoriteButton } from "@/components/favorite-button"
 import { AddToCartButton } from "@/components/add-to-cart-button"
 import { API_BASE_URL } from "@/lib/api-address"
@@ -329,6 +330,9 @@ export default function MobileProductPage({ slug }: MobileProductPageProps) {
 
         {/* Название */}
         <h1 className="text-lg font-bold leading-tight">{smartProductName(product.name)}</h1>
+        {(user?.role === "admin" || user?.role === "system") && (product as any).is_visible === false && (
+          <HiddenBadge className="mt-1" />
+        )}
 
         {/* Бренд */}
         {product.brand_info && (

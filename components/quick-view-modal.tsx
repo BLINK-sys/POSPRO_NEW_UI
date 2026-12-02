@@ -77,7 +77,9 @@ export function QuickViewModal({ slug, open, onOpenChange }: QuickViewModalProps
       setLoading(true)
       getProductBySlug(slug)
         .then(async (data) => {
-          const status = await getProductAvailabilityStatus(data.quantity, data.supplier_id)
+          const status =
+            (data as any).availability_status
+            ?? await getProductAvailabilityStatus(data.quantity, data.supplier_id)
           setAvailabilityStatus(status)
           setProduct(data)
 

@@ -59,6 +59,19 @@ interface ProductsTableProps {
   suppliers: Supplier[]
 }
 
+// Подсказка на бейдже видимости: кем скрыт вручную / почему скрыт автоматикой
+function visibilityTitle(product: Product): string {
+  if (product.is_visible) return "Кликните чтобы скрыть товар"
+  if (product.hidden_manually) {
+    const who = product.hidden_by?.name ? `: ${product.hidden_by.name}` : ""
+    const when = product.hidden_at ? `, ${new Date(product.hidden_at + (product.hidden_at.endsWith("Z") ? "" : "Z")).toLocaleString("ru-RU")}` : ""
+    return `Скрыт работником${who}${when}. Кликните чтобы показать`
+  }
+  if (product.visibility_reason === "category") return "Скрыт: выключена категория. Кликните чтобы показать"
+  if (product.visibility_reason === "suppliers") return "Скрыт автоматически: нет у поставщиков. Кликните чтобы показать"
+  return "Кликните чтобы показать товар"
+}
+
 export function ProductsTable({
   initialData,
   categories,
@@ -459,6 +472,25 @@ export function ProductsTable({
     setProducts(prev => prev.map(p => p.id === product.id ? { ...p, is_visible: next } : p))
     try {
       const res = await updateProduct(product.id, { is_visible: next })
+      if (res.success && res.product) {
+        const srv = res.product as Partial<Product>
+        setProducts(prev => prev.map(p => p.id === product.id ? {
+          ...p,
+          is_visible: srv.is_visible ?? next,
+          hidden_manually: srv.hidden_manually,
+          hidden_by: srv.hidden_by,
+          hidden_at: srv.hidden_at,
+          visibility_reason: srv.visibility_reason,
+        } : p))
+        if (next && srv.is_visible === false) {
+          toast({
+            title: "Товар остался скрыт",
+            description: srv.visibility_reason === "category"
+              ? "Выключена его категория (или родительская) — включите категорию."
+              : "Нет ни одного поставщика, у которого товар сейчас есть.",
+          })
+        }
+      }
       if (!res.success) {
         // Откат при ошибке — второй setState, но только в exceptional path.
         setProducts(prev => prev.map(p => p.id === product.id ? { ...p, is_visible: product.is_visible } : p))
@@ -608,6 +640,7 @@ export function ProductsTable({
           <SelectItem value="all">Любая видимость</SelectItem>
           <SelectItem value="true">Виден</SelectItem>
           <SelectItem value="false">Скрыт</SelectItem>
+          <SelectItem value="manual">Скрыт работником</SelectItem>
         </SelectContent>
       </Select>
 
@@ -750,12 +783,14 @@ export function ProductsTable({
                   <button
                     type="button"
                     onClick={() => handleToggleVisibility(product)}
-                    title={product.is_visible ? "Кликните чтобы скрыть товар" : "Кликните чтобы показать товар"}
+                    title={visibilityTitle(product)}
                     className={cn(
                       "inline-flex items-center justify-center gap-1 w-[78px] px-2 py-0.5 rounded-full text-xs font-medium border",
                       product.is_visible
                         ? "bg-green-50 text-green-700 border-green-200 hover:bg-green-100"
-                        : "bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200",
+                        : product.hidden_manually
+                          ? "bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"
+                          : "bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200",
                     )}
                   >
                     {product.is_visible
@@ -874,12 +909,14 @@ export function ProductsTable({
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); handleToggleVisibility(product) }}
-                    title={product.is_visible ? "Кликните чтобы скрыть товар" : "Кликните чтобы показать товар"}
+                    title={visibilityTitle(product)}
                     className={cn(
                       "inline-flex items-center justify-center gap-1 w-[72px] px-2 py-0.5 rounded-full text-[10px] font-medium border [box-shadow:0_1px_3px_rgba(0,0,0,0.08)]",
                       product.is_visible
                         ? "bg-green-50 text-green-700 border-green-200 hover:bg-green-100"
-                        : "bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200",
+                        : product.hidden_manually
+                          ? "bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"
+                          : "bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200",
                     )}
                   >
                     {product.is_visible
@@ -1202,6 +1239,7 @@ export function ProductsTable({
                     <SelectItem value="all">Любая видимость</SelectItem>
                     <SelectItem value="true">Виден</SelectItem>
                     <SelectItem value="false">Скрыт</SelectItem>
+          <SelectItem value="manual">Скрыт работником</SelectItem>
                   </SelectContent>
                 </Select>
 

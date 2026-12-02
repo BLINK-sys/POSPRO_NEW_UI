@@ -438,7 +438,12 @@ export function CategoryEditDialog({
               />
             </div>
             <div className="flex items-center justify-between space-x-2">
-              <Label htmlFor="show_in_menu" className="flex-1">Отображать в меню</Label>
+              <Label htmlFor="show_in_menu" className="flex-1">
+                Категория включена
+                <span className="block text-xs font-normal text-gray-500">
+                  Выключение скрывает с сайта категорию, все подкатегории и их товары
+                </span>
+              </Label>
               <Switch
                 id="show_in_menu"
                 checked={showInMenu}

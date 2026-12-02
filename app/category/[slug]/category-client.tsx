@@ -22,6 +22,7 @@ import { QuickViewButton } from "@/components/quick-view-modal"
 import { ProductCard } from "@/components/product-card"
 import { CategoryCard } from "@/components/category-card"
 import { formatAvailabilityStatusLabel } from "@/lib/availability-status-format"
+import { HiddenBadge } from "@/components/hidden-badge"
 import { useTrackCategoryView } from "@/lib/track-customer-activity"
 
 interface CategoryPageData {
@@ -275,7 +276,12 @@ export default function CategoryClient({
             <span>Назад</span>
           </button>
         </div>
-        <h1 className="text-3xl font-bold text-gray-900 mb-2">{data.category.name}</h1>
+        <h1 className="text-3xl font-bold text-gray-900 mb-2 flex items-center gap-3">
+          {data.category.name}
+          {isSystemUser && (data.category as any).is_hidden && (
+            <HiddenBadge title="Категория выключена — гости её не видят" />
+          )}
+        </h1>
         {data.category.description && (
           <p className="text-gray-600">{data.category.description}</p>
         )}
@@ -448,6 +454,9 @@ export default function CategoryClient({
                       <div className="min-w-0">
                         <div className="text-xs font-medium text-gray-500 mb-1">Наименование</div>
                         <h3 className="font-bold text-gray-900 text-base line-clamp-2">{product.name}</h3>
+                        {isSystemUser && (product as any).is_visible === false && (
+                          <HiddenBadge className="mt-1" />
+                        )}
                         {isSystemUser && product.supplier_name && (
                           <p className="text-xs text-gray-500 mt-0.5 truncate">Поставщик: {product.supplier_name}</p>
                         )}

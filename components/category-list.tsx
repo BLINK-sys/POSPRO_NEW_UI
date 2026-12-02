@@ -15,12 +15,21 @@ import { PlusCircle, Search, ChevronsDownUp, ChevronsUpDown, Shuffle, ArrowDownA
 import Link from "next/link"
 import { CategoryTreeItem } from "./category-tree-item"
 import { CategoryEditDialog } from "./category-edit-dialog"
+import { NewCategoriesPanel } from "./new-categories-panel"
 import {
   CategorySortPanel,
   modeLabel,
   type SortModeAll,
 } from "./category-sort-panel"
 import { cn } from "@/lib/utils"
+
+// Основное дерево без «новых» категорий от синхронизации (и их веток) —
+// они живут в отдельном табе «Новые категории».
+function withoutNew(tree: Category[]): Category[] {
+  return tree
+    .filter((c) => !c.is_new)
+    .map((c) => (c.children && c.children.length > 0 ? { ...c, children: withoutNew(c.children) } : c))
+}
 
 function flattenTree(tree: Category[]): Category[] {
   return tree.reduce<Category[]>((acc, category) => {
@@ -33,7 +42,10 @@ function flattenTree(tree: Category[]): Category[] {
 }
 
 export function CategoryList({ initialCategories }: { initialCategories: Category[] }) {
-  const [categories, setCategories] = useState<Category[]>(initialCategories)
+  const [allTree, setAllTree] = useState<Category[]>(initialCategories)
+  const categories = useMemo(() => withoutNew(allTree), [allTree])
+  const setCategories = setAllTree
+  const [tab, setTab] = useState<"main" | "new">("main")
   const [isCreateModalOpen, setCreateModalOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const [visibilityFilter, setVisibilityFilter] = useState<"all" | "visible" | "hidden">("all")
@@ -105,6 +117,8 @@ export function CategoryList({ initialCategories }: { initialCategories: Categor
   }, [updateCategories])
 
   const flatCategories = flattenTree(categories)
+  const flatAll = useMemo(() => flattenTree(allTree), [allTree])
+  const newCount = useMemo(() => flatAll.filter((c) => c.is_new).length, [flatAll])
 
   // Читаем `?edit=<id>` при первом рендере — открываем модалку категории.
   useEffect(() => {
@@ -366,6 +380,30 @@ export function CategoryList({ initialCategories }: { initialCategories: Categor
 
   return (
     <div className="space-y-4">
+      <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1 text-sm">
+        <button
+          type="button"
+          onClick={() => setTab("main")}
+          className={cn("px-3 py-1 rounded-md", tab === "main" ? "bg-white shadow-sm font-medium" : "text-gray-600")}
+        >
+          Все категории
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("new")}
+          className={cn("px-3 py-1 rounded-md", tab === "new" ? "bg-white shadow-sm font-medium" : "text-gray-600")}
+        >
+          Новые категории
+          {newCount > 0 && (
+            <span className="ml-1.5 rounded-full bg-amber-100 text-amber-800 px-1.5 text-xs">{newCount}</span>
+          )}
+        </button>
+      </div>
+
+      {tab === "new" ? (
+        <NewCategoriesPanel allCategories={flatAll} onChanged={updateCategories} />
+      ) : (
+      <>
       {/* Строка 1: фильтры + кнопки. flex-wrap чтобы контент не вылезал за
           пределы при большом числе элементов. */}
       <div className="flex flex-wrap gap-x-4 gap-y-3 items-center justify-between">
@@ -529,6 +567,8 @@ export function CategoryList({ initialCategories }: { initialCategories: Categor
         onViewsMapLoaded={setViewsMap}
         onApplied={updateCategories}
       />
+      </>
+      )}
     </div>
   )
 }

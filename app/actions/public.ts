@@ -932,6 +932,11 @@ export interface ProductAvailabilityStatus {
   active: boolean
   is_arrival_status?: boolean
   arrival_days?: number | null
+  // Срок поставки, посчитанный сервером (services/availability.py)
+  delivery_format?: "range" | "date"
+  delivery_known?: boolean
+  delivery_total_days?: number | null
+  delivery_label?: string
 }
 
 // Внутренний вариант без cookies — используется внутри unstable_cache

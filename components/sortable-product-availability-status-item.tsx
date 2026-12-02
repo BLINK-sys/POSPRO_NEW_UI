@@ -71,7 +71,12 @@ export function SortableProductAvailabilityStatusItem({
           )}
           {status.supplier_name && (
             <span className="ml-2 text-xs text-gray-500">
-              ({status.supplier_name})
+              ({status.supplier_name}{status.warehouse_name ? ` · ${status.warehouse_name}` : ""})
+            </span>
+          )}
+          {status.is_arrival_status && (
+            <span className="ml-2 text-xs text-gray-500">
+              · транзит {status.arrival_days ?? 0} дн.
             </span>
           )}
         </div>

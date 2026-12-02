@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import type { ProductAvailabilityStatus } from "@/app/actions/product-availability-statuses"
 import type { Supplier } from "@/app/actions/suppliers"
+import { getWarehouses, type Warehouse } from "@/app/actions/warehouses"
 import { cn } from "@/lib/utils"
 import { formatAvailabilityStatusLabel } from "@/lib/availability-status-format"
 
@@ -59,7 +60,23 @@ export default function ProductAvailabilityStatusEditDialog({
   const [active, setActive] = useState(true)
   const [supplierId, setSupplierId] = useState<string>("none")
   const [isArrivalStatus, setIsArrivalStatus] = useState(false)
-  const [arrivalDays, setArrivalDays] = useState("0")
+  const [arrivalDays, setArrivalDays] = useState("")
+  const [warehouseId, setWarehouseId] = useState<string>("all")
+  const [deliveryFormat, setDeliveryFormat] = useState<"range" | "date">("range")
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([])
+
+  // Склады выбранного поставщика (для статуса конкретного склада)
+  useEffect(() => {
+    if (!open || supplierId === "none") {
+      setWarehouses([])
+      return
+    }
+    let cancelled = false
+    getWarehouses(parseInt(supplierId)).then((list) => {
+      if (!cancelled) setWarehouses(list)
+    })
+    return () => { cancelled = true }
+  }, [supplierId, open])
 
   useEffect(() => {
     if (status) {
@@ -71,7 +88,9 @@ export default function ProductAvailabilityStatusEditDialog({
       setActive(status.active)
       setSupplierId(status.supplier_id ? status.supplier_id.toString() : "none")
       setIsArrivalStatus(!!status.is_arrival_status)
-      setArrivalDays(status.arrival_days != null ? String(status.arrival_days) : "0")
+      setArrivalDays(status.arrival_days != null ? String(status.arrival_days) : "")
+      setWarehouseId(status.warehouse_id ? String(status.warehouse_id) : "all")
+      setDeliveryFormat(status.delivery_format === "date" ? "date" : "range")
     } else {
       setStatusName("")
       setConditionOperator(">")
@@ -81,7 +100,9 @@ export default function ProductAvailabilityStatusEditDialog({
       setActive(true)
       setSupplierId("none")
       setIsArrivalStatus(false)
-      setArrivalDays("0")
+      setArrivalDays("")
+      setWarehouseId("all")
+      setDeliveryFormat("range")
     }
   }, [status, open])
 
@@ -101,8 +122,8 @@ export default function ProductAvailabilityStatusEditDialog({
     let arrivalDaysOut: number | null = null
     if (isArrivalStatus) {
       const n = parseInt(arrivalDays)
-      if (isNaN(n) || n < 0) {
-        alert("Дней до поступления должно быть числом ≥ 0")
+      if (arrivalDays.trim() === "" || isNaN(n) || n < 0) {
+        alert("Укажите транзит — через сколько дней товар доезжает к нам (число ≥ 0)")
         return
       }
       arrivalDaysOut = n
@@ -119,6 +140,10 @@ export default function ProductAvailabilityStatusEditDialog({
       supplier_name: supplierId !== "none" ? suppliers.find(s => s.id.toString() === supplierId)?.name || null : null,
       is_arrival_status: isArrivalStatus,
       arrival_days: arrivalDaysOut,
+      warehouse_id: supplierId !== "none" && warehouseId !== "all" ? parseInt(warehouseId) : null,
+      warehouse_name: supplierId !== "none" && warehouseId !== "all"
+        ? warehouses.find(w => w.id.toString() === warehouseId)?.name || null : null,
+      delivery_format: deliveryFormat,
     })
   }
 
@@ -158,7 +183,7 @@ export default function ProductAvailabilityStatusEditDialog({
 
               <div className="grid gap-2">
                 <Label htmlFor="supplier">Поставщик</Label>
-                <Select value={supplierId} onValueChange={setSupplierId}>
+                <Select value={supplierId} onValueChange={(v) => { setSupplierId(v); setWarehouseId("all") }}>
                   <SelectTrigger className={SOFT_CONTROL}>
                     <SelectValue placeholder="Выберите поставщика" />
                   </SelectTrigger>
@@ -172,6 +197,25 @@ export default function ProductAvailabilityStatusEditDialog({
                   </SelectContent>
                 </Select>
               </div>
+
+              {supplierId !== "none" && (
+                <div className="grid gap-2">
+                  <Label htmlFor="warehouse">Склад</Label>
+                  <Select value={warehouseId} onValueChange={setWarehouseId}>
+                    <SelectTrigger className={SOFT_CONTROL}>
+                      <SelectValue placeholder="Выберите склад" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Все склады поставщика</SelectItem>
+                      {warehouses.map((w) => (
+                        <SelectItem key={w.id} value={w.id.toString()}>
+                          {w.city ? `${w.name} (${w.city})` : w.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
 
               <div className="grid gap-2">
                 <Label htmlFor="conditionOperator">Оператор</Label>
@@ -262,7 +306,7 @@ export default function ProductAvailabilityStatusEditDialog({
                   <div className="min-w-0">
                     <Label htmlFor="isArrival">Поступление</Label>
                     <p className="text-xs text-gray-500 mt-0.5">
-                      Шильдик дополнится датой «сегодня + N дней»
+                      Шильдик дополнится сроком поставки: срок поставщика + транзит
                     </p>
                   </div>
                   <Switch
@@ -272,21 +316,37 @@ export default function ProductAvailabilityStatusEditDialog({
                   />
                 </div>
                 {isArrivalStatus && (
-                  <div className="grid gap-2">
-                    <Label htmlFor="arrivalDays">Через сколько дней</Label>
-                    <Input
-                      id="arrivalDays"
-                      type="number"
-                      min="0"
-                      value={arrivalDays}
-                      onChange={(e) => setArrivalDays(e.target.value)}
-                      placeholder="0"
-                      className={SOFT_CONTROL}
-                    />
-                    <p className="text-xs text-gray-500">
-                      Оценочный срок: клиент всегда видит дату = сегодня + N дней.
-                      Это не привязка к календарю, а правило «обычно поступает через ~N дней».
-                    </p>
+                  <div className="grid gap-3">
+                    <div className="grid gap-2">
+                      <Label htmlFor="arrivalDays">Транзит к нам, дней <span className="text-red-500">*</span></Label>
+                      <Input
+                        id="arrivalDays"
+                        type="number"
+                        min="0"
+                        value={arrivalDays}
+                        onChange={(e) => setArrivalDays(e.target.value)}
+                        placeholder="Например, 8"
+                        className={SOFT_CONTROL}
+                      />
+                      <p className="text-xs text-gray-500">
+                        Срок на сайте = срок поставщика + транзит. Есть у поставщика —
+                        только транзит; ожидается партия — дни до прихода + транзит;
+                        под заказ — срок поставщика + транзит; срок неизвестен —
+                        «срок уточнит менеджер».
+                      </p>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="deliveryFormat">Формат срока</Label>
+                      <Select value={deliveryFormat} onValueChange={(v) => setDeliveryFormat(v as "range" | "date")}>
+                        <SelectTrigger className={SOFT_CONTROL}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="range">Диапазон: «Под заказ, 8–11 дней»</SelectItem>
+                          <SelectItem value="date">Дата: «Ожидается — 10.12.2026»</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                 )}
               </div>
@@ -302,12 +362,20 @@ export default function ProductAvailabilityStatusEditDialog({
                   status_name: statusName || "Название статуса",
                   is_arrival_status: isArrivalStatus,
                   arrival_days: parseInt(arrivalDays) || 0,
+                  // Превью на примере «поставщик отгружает за 4 дня» + транзит
+                  delivery_format: deliveryFormat,
+                  delivery_known: true,
+                  delivery_total_days: 4 + (parseInt(arrivalDays) || 0),
                 })}
               </p>
               <p className="text-xs opacity-80">{getFormulaDisplay()}</p>
+              {isArrivalStatus && (
+                <p className="text-xs opacity-60 mt-1">Пример: поставщик отгружает за 4 дня + транзит</p>
+              )}
               {supplierId !== "none" && (
                 <p className="text-xs opacity-60 mt-1">
                   Поставщик: {suppliers.find(s => s.id.toString() === supplierId)?.name}
+                  {warehouseId !== "all" ? ` · склад: ${warehouses.find(w => w.id.toString() === warehouseId)?.name ?? ""}` : ""}
                 </p>
               )}
             </div>

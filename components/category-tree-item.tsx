@@ -149,13 +149,9 @@ export function CategoryTreeItem({
           // Обновляем состояние из ответа сервера
           setShowInMenu(result.category.show_in_menu ?? checked)
           
-          // Если категория отключается, обновляем весь список, чтобы обновить дочерние категории
-          if (!checked) {
-            // Полное обновление списка для отражения изменений в дочерних категориях
-            onUpdate?.()
-          } else {
-            onUpdate?.(result.category)
-          }
+          // Выключатель рекурсивный в обе стороны — дочерние тоже меняются,
+          // перечитываем весь список.
+          onUpdate?.()
         } else {
           // Fallback: используем оптимистичное обновление
           const updatedCategory: Category = {
@@ -172,7 +168,7 @@ export function CategoryTreeItem({
       toast({
         variant: "destructive",
         title: "Ошибка",
-        description: "Не удалось обновить статус отображения в меню",
+        description: "Не удалось переключить категорию",
       })
     } finally {
       setIsUpdatingShowInMenu(false)
@@ -496,10 +492,10 @@ export function CategoryTreeItem({
               checked={showInMenu}
               onCheckedChange={handleShowInMenuToggle}
               disabled={isUpdatingShowInMenu}
-              title={showInMenu ? "Отображается в меню" : "Скрыта в меню"}
+              title={showInMenu ? "Включена — видна на сайте" : "Выключена — скрыта с сайта вместе с подкатегориями и товарами"}
             />
             <span className="text-xs text-muted-foreground hidden sm:inline">
-              {showInMenu ? "В меню" : "Скрыта"}
+              {showInMenu ? "Включена" : "Скрыта"}
             </span>
           </div>
           {/* Разделительная полоса */}

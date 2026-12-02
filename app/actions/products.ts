@@ -27,6 +27,12 @@ export interface Product {
   wholesale_price?: number
   quantity: number
   is_visible: boolean
+  // Видимость (только для сотрудников): почему скрыт и кем
+  hidden_manually?: boolean
+  hidden_by?: { id: number; name: string } | null
+  hidden_at?: string | null
+  auto_visible?: boolean
+  visibility_reason?: "manual" | "category" | "suppliers" | null
   country?: string
   brand_id?: number | null
   brand_info?: BrandInfo | null
@@ -330,6 +336,9 @@ export async function updateProduct(id: number, data: Partial<Product>): Promise
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
+        // Изменение видимости из админки = решение работника
+        // («Скрыт работником»), а не автоматики воркеров.
+        "X-Visibility-Source": "manual",
       },
       body: JSON.stringify(data),
     })
@@ -372,6 +381,7 @@ export async function finalizeProduct(id: number, data: Partial<Product>): Promi
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
+        "X-Visibility-Source": "manual",
       },
       body: JSON.stringify(data),
     })
